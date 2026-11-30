@@ -156,6 +156,22 @@ export function saveAnswer(code, cardId, card, summary) {
   return b.commit();
 }
 
+// Resolves when the server has every answer and setting that this device saved before the call.
+// It waits while there is no internet. It does not resolve when the device copy is broken
+// (for example, iPad Safari can lose its connection to the device database).
+export function whenSaved() {
+  return F.waitForPendingWrites(db);
+}
+
+// Reads the summary from the server, not from the device copy. Returns { stars } or null
+// when the server has no summary. Throws with error.code (for example "permission-denied" or
+// "unavailable") when the server cannot answer.
+export async function cloudSummary(code) {
+  checkAccount(code);
+  const s = await F.getDocFromServer(summaryRef(code));
+  return s.exists() ? { stars: s.data().stars } : null;
+}
+
 export function savePrefs(code, prefs) {
   checkAccount(code);
   return F.setDoc(prefsRef(code), {

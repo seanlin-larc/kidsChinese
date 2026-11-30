@@ -158,7 +158,7 @@ test('learner: wrong PIN, sign-in, study, progress saved to Firestore', async ()
   const home = await page.textContent('#app');
   assert.match(home, /學前 Starters/);
   assert.match(home, new RegExp(`of ${wordsAt(1)} words learned`));
-  assert.match(home, /Signed in as YC/);
+  assert.match(await page.textContent('header'), /YC\s*登出 Sign out/, 'sign-out button beside the name');
   await shot(page, '03-home');
 
   await studyRound(page, 'family', { missFirst: true });
@@ -168,9 +168,12 @@ test('learner: wrong PIN, sign-in, study, progress saved to Firestore', async ()
   assert.equal(intField(sum, 'stars'), FAMILY);      // all but one right first time, + 1 right on the retry
   assert.equal(intField(sum.fields.daily.mapValue, 'count'), FAMILY + 1);
   assert.equal(await cardCount('JY'), 0);
+  await page.click('[data-action=home]');
+  await page.waitForSelector('.cloud.saved', { timeout: 25000 });
+  await page.click('[data-action=cloud-check]');
+  await page.waitForSelector(`.toast >> text=The cloud has your progress (⭐ ${FAMILY})`);
 
   // Preferences.
-  await page.click('[data-action=home]');
   await page.click('[data-action=settings]');
   assert.match(await page.textContent('#app'), /a parent sets the level/);
   assert.equal(await page.$('select[name=maxLevel]'), null);
@@ -196,14 +199,17 @@ test('learner offline: answers stay on the device and reach Firestore later', as
   await page.waitForSelector('[data-screen=home]');
   await page.context().setOffline(true);
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-  await page.waitForSelector('.signed-in .off');
+  await page.waitForSelector('header .stat.off');
   await shot(page, '05-offline');
   await studyRound(page, 'animals');
   await new Promise((r) => setTimeout(r, 1000));
   assert.equal(await cardCount('JY'), 0, 'nothing reaches the server while offline');
+  await page.click('[data-action=home]');
+  await page.waitForSelector('.cloud.offline');
   await page.context().setOffline(false);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await waitFor(async () => (await cardCount('JY')) === ANIMALS, 20000);
+  await page.waitForSelector('.cloud.saved', { timeout: 25000 });
   assert.deepEqual(page.errors, []);
 });
 
@@ -266,7 +272,7 @@ test('grandma (AMA, shown as 嬤): parent page, then her own study and level', a
   await page.waitForSelector('[data-screen=parent]');
   const text = await page.textContent('#app');
   assert.match(text, /家長 Parent · 嬤/);
-  assert.match(text, /Signed in as 嬤/);
+  assert.match(await page.textContent('header'), /嬤\s*登出 Sign out/);
   assert.equal(await page.$$eval('.kid', (x) => x.length), 2, 'she sees YC and JY');
   await shot(page, '08-ama-parent');
 

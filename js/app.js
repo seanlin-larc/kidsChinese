@@ -27,6 +27,14 @@ let session = null;
 let me = null;
 let kids = {};
 let view = { name: 'loading' };
+// cloud: does the server have all answers of this device?
+//   'saved'   yes (or nothing to send)
+//   'saving'  answers are on the way
+//   'offline' answers wait on the device until the internet comes back
+//   'stuck'   online, but the server did not confirm the answers in CLOUD_WAIT ms
+let cloud = 'saved';
+let cloudRun = 0;
+const CLOUD_WAIT = 20000;
 
 // ---------- helpers ----------
 
@@ -92,6 +100,71 @@ function background(promise, what) {
   });
 }
 
+// ---------- cloud save status ----------
+
+const CLOUD_TEXT = {
+  saved: ['☁️ ✓', 'Saved to the cloud'],
+  saving: ['☁️ …', 'Saving to the cloud'],
+  offline: ['☁️ ⏸', 'No internet. The answers wait on this device.'],
+  stuck: ['⚠️ 未存 Not saved', 'The cloud does not have your last answers. Tap to check.'],
+};
+
+function cloudChip() {
+  const [text, title] = CLOUD_TEXT[cloud];
+  return `<button class="stat cloud ${cloud}" data-action="cloud-check" title="${title}" aria-label="${title}">${text}</button>`;
+}
+
+function setCloud(state) {
+  cloud = state;
+  const el = app.querySelector('.cloud');
+  if (el) el.outerHTML = cloudChip();
+}
+
+// Waits until the server confirms all saved answers. Call it after each save and at the start.
+async function watchCloud() {
+  if (!session) return;
+  const run = ++cloudRun;
+  setCloud(offline() ? 'offline' : 'saving');
+  try {
+    await withTimeout(session.auth.whenSaved(), CLOUD_WAIT);
+    if (run === cloudRun) setCloud('saved');
+  } catch (e) {
+    if (run !== cloudRun) return;
+    if (offline()) { setCloud('offline'); return; }
+    console.warn('[kidschinese] The server did not confirm the answers:', e);
+    if (cloud !== 'stuck') toast('⚠️ Your answers are not in the cloud yet. Tap ⚠️ 未存 to check.');
+    setCloud('stuck');
+  }
+}
+
+// Compares the stars on the server with the stars on this device, and says what to do.
+async function checkCloud() {
+  if (!session || !me) return;
+  if (offline()) { toast('No internet. The answers wait on this device.'); return; }
+  toast('Checking the cloud…');
+  try {
+    const server = await withTimeout(session.auth.cloudSummary(me.code), 10000);
+    const cloudStars = server ? server.stars : 0;
+    if (cloudStars === me.summary.stars) {
+      setCloud('saved');
+      toast(`✓ The cloud has your progress (⭐ ${cloudStars}).`);
+    } else {
+      setCloud('stuck');
+      toast(`⚠️ The cloud has ⭐ ${cloudStars}, this device has ⭐ ${me.summary.stars}. Reload the page, then check again.`);
+      watchCloud();
+    }
+  } catch (e) {
+    console.error('[kidschinese] Cloud check failed:', e);
+    const code = (e && e.code) || 'error';
+    setCloud('stuck');
+    toast(code === 'permission-denied'
+      ? 'Firebase refused (permission-denied). A parent must check the Firestore rules.'
+      : code === 'unauthenticated'
+        ? 'The sign-in expired (unauthenticated). Sign out, then sign in again.'
+        : `This device cannot reach Firebase (${code}). Reload the page.`);
+  }
+}
+
 // ---------- start: who is signed in? ----------
 
 async function boot() {
@@ -111,9 +184,11 @@ async function boot() {
       await loadKids();
       me = await loadOwn(st.auth, st.player.code);
       go({ name: 'parent' });
+      watchCloud();
     } else {
       me = withDefaults(st.player.code, await withTimeout(st.auth.loadLearner(st.player.code), 15000));
       go({ name: 'home' });
+      watchCloud();
     }
   } catch (e) {
     console.error('[kidschinese] Could not load progress:', e);
@@ -141,7 +216,7 @@ async function loadKids() {
 async function signOut() {
   try { if (session) await withTimeout(session.auth.signOutPlayer(), 5000); }
   catch (e) { console.warn('[kidschinese] Sign-out failed:', e); }
-  session = null; me = null; kids = {};
+  session = null; me = null; kids = {}; cloudRun++; cloud = 'saved';
   go({ name: 'signin', selected: lastAccount(), pin: '' });
 }
 
@@ -307,12 +382,16 @@ function signInError(e) {
 
 // ---------- screen: learner home ----------
 
-function signedInBar() {
-  return `<footer class="signed-in">
-    <span>Signed in as <b>${esc(nameOf(session.player.code))}</b></span>
-    ${offline() ? '<span class="off" title="Progress is saved on this device and sent when you are online.">⚠️ Offline · saved on this device</span>' : ''}
-    <button class="btn ghost slim" data-action="signout">Sign out</button>
-  </footer>`;
+// The name of the signed-in account, with the sign-out button beside it.
+function whoBar(nameHtml) {
+  return `<div class="who-bar">
+      <span class="who">${nameHtml}</span>
+      <button class="btn ghost slim" data-action="signout">登出 Sign out</button>
+    </div>`;
+}
+
+function offlineChip() {
+  return offline() ? '<span class="stat off" title="No internet. Progress is saved on this device and sent later.">⚠️ Offline</span>' : '';
 }
 
 function renderHome() {
@@ -344,10 +423,11 @@ function renderHome() {
 
   return `
     <header class="top">
-      <span class="who">${esc(nameOf(me.code))}</span>
+      ${whoBar(esc(nameOf(me.code)))}
       <div class="stats">
         ${session.player.role === 'parent' ? '<button class="btn ghost slim" data-action="parent">家長 Parent</button>' : ''}
-        ${offline() ? '<span class="stat off" title="No internet. Progress is saved on this device and sent later.">⚠️ Offline</span>' : ''}
+        ${offlineChip()}
+        ${cloudChip()}
         <span class="stat" title="Day streak">🔥 ${srs.currentStreak(me.summary.streak, date)}</span>
         <span class="stat" title="Stars">⭐ ${me.summary.stars}</span>
         <button class="icon-btn" data-action="settings" aria-label="Settings">⚙️</button>
@@ -372,7 +452,7 @@ function renderHome() {
         ${decks}
       </div>
     </main>
-    ${signedInBar()}`;
+`;
 }
 
 // ---------- screens: study and done ----------
@@ -472,6 +552,7 @@ function grade(gotIt) {
   if (last && count >= 5 && right === count) { bonus = PERFECT_BONUS; s.stars += bonus; }
 
   background(session.auth.saveAnswer(me.code, card.id, state, s), 'your progress');
+  watchCloud();
 
   if (last) {
     go({ name: 'done', right, count, stars: view.starsEarned + bonus, bonus, deckKey: view.deckKey });
@@ -546,7 +627,10 @@ function renderSettings() {
         <h2>Account</h2>
         <p class="muted">Signed in as <b>${esc(nameOf(me.code))}</b>. Sign out before someone else plays on this device.
           Kids Games and KidsChinese share the sign-in: a sign-out here also signs out of Kids Games.</p>
-        <button class="btn ghost" data-action="signout">Sign out</button>
+        <div class="row wrap-row">
+          <button class="btn ghost" data-action="cloud-check">☁️ 檢查雲端 Check cloud save</button>
+          <button class="btn ghost" data-action="signout">Sign out</button>
+        </div>
       </section>
     </main>`;
 }
@@ -612,8 +696,10 @@ function kidPanel(k) {
 function renderParent() {
   return `
     <header class="top">
-      <span class="who">家長 Parent · ${esc(nameOf(session.player.code))}</span>
+      ${whoBar(`家長 Parent · ${esc(nameOf(session.player.code))}`)}
       <div class="stats">
+        ${offlineChip()}
+        ${me ? cloudChip() : ''}
         ${me ? '<button class="btn primary slim" data-action="home">練習 Study</button>' : ''}
         <button class="icon-btn" data-action="refresh" aria-label="Refresh">↻</button>
       </div>
@@ -626,7 +712,7 @@ function renderParent() {
       ${me ? '' : '<p class="note">Parents can study after the Kids Games rules update (KidsChinese docs/2026-11-23_kidsgames-rules-update-handoff.md).</p>'}
       <div class="kids">${LEARNERS.map((c) => kidPanel(kids[c])).join('')}</div>
     </main>
-    ${signedInBar()}`;
+`;
 }
 
 async function setLevel(code, level) {
@@ -685,6 +771,7 @@ app.addEventListener('click', (e) => {
   switch (action) {
     case 'retry': boot(); break;
     case 'signout': signOut(); break;
+    case 'cloud-check': checkCloud(); break;
     case 'pick':
       if (!view.busy) { Object.assign(view, { selected: el.dataset.code, pin: '', msg: null, shake: false }); render(); }
       break;
@@ -718,6 +805,7 @@ app.addEventListener('submit', (e) => {
     speechRate: Number(form.get('speechRate')),
   };
   background(session.auth.savePrefs(me.code, me.prefs), 'your settings');
+  watchCloud();
   const level = Number(form.get('level'));
   if (session.player.role === 'parent' && level && level !== me.level) {
     me.level = level;
@@ -748,7 +836,10 @@ document.addEventListener('keydown', (e) => {
 
 // Show or hide the offline note when the network changes.
 for (const ev of ['online', 'offline']) {
-  window.addEventListener(ev, () => { if (['home', 'parent', 'signin'].includes(view.name)) render(); });
+  window.addEventListener(ev, () => {
+    if (['home', 'parent', 'signin'].includes(view.name)) render();
+    if (session && me) watchCloud();
+  });
 }
 
 // Update the lock message while a locked account is selected.

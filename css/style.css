@@ -55,7 +55,7 @@ h2 { font-size: 1.1rem; }
 
 /* ---------- header ---------- */
 .top {
-  display: flex; align-items: center; gap: 12px; justify-content: space-between;
+  display: flex; align-items: center; gap: 12px; justify-content: space-between; flex-wrap: wrap;
   padding: 12px 16px; max-width: 960px; margin: 0 auto;
   padding-top: max(12px, env(safe-area-inset-top));
 }
@@ -67,6 +67,10 @@ h2 { font-size: 1.1rem; }
 .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-weight: 600; white-space: nowrap; }
 .icon-btn { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; width: 44px; height: 44px; font-size: 1.2rem; flex: none; }
 .who { display: flex; align-items: center; gap: 8px; background: none; border: 0; font-weight: 700; font-size: 1.1rem; padding: 4px; min-width: 0; }
+.who-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.stats { flex-wrap: wrap; justify-content: flex-end; }
+button.stat { min-height: 44px; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.stat.cloud.stuck { background: var(--miss); color: #fff; border-color: var(--miss); }
 .study-title { font-size: 1.05rem; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- panels, buttons ---------- */
@@ -202,6 +206,7 @@ input[type=text], input:not([type]), select {
   .grade { gap: 10px; }
   .btn.big { padding: 12px 14px; }
   .stat { padding: 4px 8px; }
+  .stats { justify-content: flex-start; }
 }
 
 /* ---------- loading and problems ---------- */
@@ -233,12 +238,7 @@ input[type=text], input:not([type]), select {
 .key:active { transform: translateY(2px); }
 .key:disabled, .acct:disabled { opacity: .5; }
 
-/* ---------- signed-in bar ---------- */
-.signed-in {
-  display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap;
-  max-width: 960px; margin: 8px auto 0; padding: 12px 16px max(16px, env(safe-area-inset-bottom)); color: var(--muted);
-}
-.signed-in .off { color: var(--miss); font-weight: 700; }
+/* ---------- header chips ---------- */
 .stat.off { background: var(--miss); color: #fff; border-color: var(--miss); }
 .btn.slim { min-height: 44px; padding: 8px 14px; }
 .readonly { margin: 0; padding: 10px 14px; background: var(--bg); border-radius: 12px; }
