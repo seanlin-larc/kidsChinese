@@ -170,6 +170,10 @@ test('learner: wrong PIN, sign-in, study, progress saved to Firestore', async ()
   assert.equal(await cardCount('JY'), 0);
   await page.click('[data-action=home]');
   await page.waitForSelector('.cloud.saved', { timeout: 25000 });
+  const familyWords = DECKS.find((d) => d.id === 'family').words.filter((w) => w.lv <= 1).length;
+  assert.deepEqual(await page.$$eval('[data-deck=family] .deck-meta', (x) => x.map((e) => e.textContent)), [`${FAMILY}/${familyWords} practised`, '0 learned'],
+    'a deck shows the practised words, not only the learned words');
+  await shot(page, '04b-home-progress');
   await page.click('[data-action=cloud-check]');
   await page.waitForSelector(`.toast >> text=The cloud has your progress (⭐ ${FAMILY})`);
 
@@ -224,7 +228,12 @@ test('parent: sees both learners, sets a level, resets progress', async () => {
   assert.match(text, /Level not set yet\. The app uses 學前 Starters/);
   assert.equal(await page.$$eval('.kid', (x) => x.length), 2);
   await page.click('summary >> nth=0');
+  assert.match(await page.textContent('.kid >> nth=0'), new RegExp(`👨‍👩‍👧‍👦 家人 Family\\s*${FAMILY}/`), 'practised words by deck');
   await shot(page, '06-parent');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('table.decks >> nth=0').scrollIntoViewIfNeeded();
+  await shot(page, '06b-parent-phone');
+  await page.setViewportSize({ width: 1024, height: 900 });
 
   // Set JY to level 2.
   await page.selectOption('select[data-code=JY]', '2');

@@ -67,6 +67,19 @@ function withDefaults(code, data) {
   };
 }
 
+// A card is "practised" after the first answer, and "learned" (mastered) after it is right
+// on 3 separate review days.
+function practised(state) {
+  return !!state && state.box > 0;
+}
+
+// One bar with two parts: learned (dark) and practised but not learned yet (light).
+function progressBar(practisedCount, learnedCount, total) {
+  const pct = (n) => (total ? Math.round((100 * n) / total) : 0);
+  return `<div class="bar two" role="img" aria-label="${practisedCount} of ${total} practised, ${learnedCount} learned">
+    <div class="learned" style="width:${pct(learnedCount)}%"></div><div class="practised" style="width:${pct(practisedCount - learnedCount)}%"></div></div>`;
+}
+
 function dailyCount(summary) {
   return summary.daily.date === srs.today() ? summary.daily.count : 0;
 }
@@ -400,6 +413,7 @@ function renderHome() {
   const cards = allCards(me.level);
   const dueAll = cards.filter((c) => srs.isDue(me.cards[c.id], date)).length;
   const mastered = cards.filter((c) => srs.isMastered(me.cards[c.id])).length;
+  const seen = cards.filter((c) => practised(me.cards[c.id])).length;
   const done = dailyCount(me.summary);
   const pct = Math.min(100, Math.round((100 * done) / DAILY_GOAL));
 
@@ -410,13 +424,16 @@ function renderHome() {
     const due = dc.filter((c) => srs.isDue(me.cards[c.id], date)).length;
     const fresh = dc.filter((c) => !me.cards[c.id] || me.cards[c.id].box === 0).length;
     const m = dc.filter((c) => srs.isMastered(me.cards[c.id])).length;
+    const p = dc.filter((c) => practised(me.cards[c.id])).length;
     return `
       <button class="deck" data-action="study" data-deck="${d.id}">
         <span class="deck-icon">${d.icon}</span>
         <span class="deck-name">${d.name}</span>
         <span class="deck-en">${d.en}</span>
         <span class="deck-stars" aria-label="${stars} of 3 stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>
-        <span class="deck-meta">${m}/${dc.length} learned</span>
+        <span class="deck-meta">${p}/${dc.length} practised</span>
+        <span class="deck-meta">${m} learned</span>
+        ${progressBar(p, m, dc.length)}
         ${due ? `<span class="badge due">${due} to review</span>` : fresh ? `<span class="badge new">${fresh} new</span>` : ''}
       </button>`;
   }).join('');
@@ -437,7 +454,7 @@ function renderHome() {
       <section class="panel today">
         <div>
           <h2>今天 Today</h2>
-          <p class="muted">${done} / ${DAILY_GOAL} cards · ${mastered} of ${cards.length} words learned · ${lvl.zh} ${lvl.en}</p>
+          <p class="muted">${done} / ${DAILY_GOAL} cards · ${seen} practised · ${mastered} of ${cards.length} words learned · ${lvl.zh} ${lvl.en}</p>
           <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div style="width:${pct}%"></div></div>
         </div>
         <button class="btn primary" data-action="study" data-deck="__due" ${dueAll ? '' : 'disabled'}>
@@ -642,10 +659,10 @@ function kidPanel(k) {
   const lvl = levelInfo(k.level);
   const cards = allCards(k.level);
   const mastered = cards.filter((c) => srs.isMastered(k.cards[c.id])).length;
-  const started = cards.filter((c) => k.cards[c.id] && k.cards[c.id].box > 0).length;
+  const started = cards.filter((c) => practised(k.cards[c.id])).length;
   const due = cards.filter((c) => srs.isDue(k.cards[c.id], date)).length;
   const lastDay = k.summary.streak.last;
-  const words = new Map(allCards(3).map((c) => [c.id, c]));
+  const words = new Map(allCards(LEVELS.length).map((c) => [c.id, c]));
   const hard = Object.entries(k.cards)
     .map(([id, s]) => ({ c: words.get(id), miss: (s.seen || 0) - (s.right || 0), box: s.box }))
     .filter((x) => x.c && x.miss > 0)
@@ -655,9 +672,10 @@ function kidPanel(k) {
     const dc = cardsFor(d, k.level);
     if (!dc.length) return '';
     const m = dc.filter((c) => srs.isMastered(k.cards[c.id])).length;
-    const pct = Math.round((100 * m) / dc.length);
-    return `<tr><td>${d.icon} ${d.name} <small class="muted">${d.en}</small></td><td class="num">${m}/${dc.length}</td>
-      <td class="bar-cell"><div class="bar"><div style="width:${pct}%"></div></div></td></tr>`;
+    const p = dc.filter((c) => practised(k.cards[c.id])).length;
+    return `<tr><td>${d.icon} ${d.name} <small class="muted">${d.en}</small></td>
+      <td class="num">${p}/${dc.length}</td><td class="num">${m}</td>
+      <td class="bar-cell">${progressBar(p, m, dc.length)}</td></tr>`;
   }).join('');
   return `
     <section class="panel kid" aria-labelledby="kid-${k.code}">
@@ -672,7 +690,7 @@ function kidPanel(k) {
       ${k.levelSet ? '' : `<p class="note">Level not set yet. The app uses ${LEVELS[0].zh} ${LEVELS[0].en} until you choose one.</p>`}
       <div class="kpis">
         <div><b>${mastered}</b><span>of ${cards.length} learned</span></div>
-        <div><b>${started}</b><span>started</span></div>
+        <div><b>${started}</b><span>practised</span></div>
         <div><b>${due}</b><span>to review now</span></div>
         <div><b>⭐ ${k.summary.stars}</b><span>stars</span></div>
         <div><b>🔥 ${srs.currentStreak(k.summary.streak, date)}</b><span>day streak</span></div>
@@ -681,7 +699,9 @@ function kidPanel(k) {
       <p class="muted">Last practice: ${lastDay ? esc(lastDay) : 'never'} · Level: ${lvl.zh} ${lvl.en}</p>
       <details>
         <summary>Progress by deck</summary>
-        <table class="decks"><tbody>${rows}</tbody></table>
+        <table class="decks">
+          <thead><tr><th>Deck</th><th class="num">Practised</th><th class="num">Learned</th><th><span class="key-dot learned"></span>learned <span class="key-dot practised"></span>practised</th></tr></thead>
+          <tbody>${rows}</tbody></table>
       </details>
       <details ${hard.length ? '' : 'hidden'}>
         <summary>Words to practise (most "Not yet")</summary>
@@ -708,7 +728,7 @@ function renderParent() {
       <p class="muted">Only parents (${ACCOUNTS.filter((a) => a.role === 'parent').map((a) => esc(a.name)).join(', ')}) see this page. Kids cannot change their level or reset progress.
         ${me ? 'Tap <b>練習 Study</b> to practise with your own cards and level.' : ''}
         A word counts as <b>learned</b> after the child gets it right on 3 separate review days (1, then 3 days later).
-        <b>Started</b> = practised at least once.</p>
+        <b>Practised</b> = answered at least once.</p>
       ${me ? '' : '<p class="note">Parents can study after the Kids Games rules update (KidsChinese docs/2026-11-23_kidsgames-rules-update-handoff.md).</p>'}
       <div class="kids">${LEARNERS.map((c) => kidPanel(kids[c])).join('')}</div>
     </main>
